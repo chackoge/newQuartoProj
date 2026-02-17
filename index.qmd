@@ -1,0 +1,148 @@
+---
+title: "Figuring POS-IT out"
+format: html
+---
+
+### Overall
+I'm pulling data from a Postgres database (local) into a data.frame, then converting it to a data.table, then a JSON array, which I transpose and pass to Observable Plot.
+
+### Running Code
+Some code blocks have been masked from display with echo: false
+
+```{r}
+#| echo: false
+library(RPostgres)
+library(data.table)
+library(janitor)
+library(DBI)
+```
+
+You can add options to executable code like this 
+
+```{r}
+#| echo: false
+con <- DBI::dbConnect(
+  RPostgres::Postgres(),
+  dbname = "chackoge",
+  host = "localhost",
+  port = 5432,
+  user = "chackoge"
+)
+# dbListTables(con)
+```
+
+Read in data (code hidden). Summary of In_degree (citations) immediately below
+
+```{r}
+#| echo: false
+#df0
+df0 <- DBI::dbGetQuery(con, "select node_id, type, year, in_degree from r0_nodelist;")
+setDT(df0); df0[,tag:='df0']
+
+#df1
+df1 <- DBI::dbGetQuery(con, "select node_id, type, year, in_degree from r1_nodelist;")
+setDT(df1); df1[,tag:='df1']
+
+#df2
+df2 <- DBI::dbGetQuery(con, "select node_id, type, year, in_degree from r2_nodelist;")
+setDT(df2); df2[,tag:='df2']
+
+df <- rbind(df0, df1, df2)
+df[,as.list(summary(in_degree)), by=c('tag', 'type')]
+dbDisconnect(con)
+ojs_define(nl = df)
+```
+OJS section where I transpose
+```{ojs}
+tnl = transpose(nl)
+```
+Plot Section (code hidden)
+```{ojs}
+viewof selectedTag = Inputs.select(
+  [...new Set(tnl.map(d => d.tag))], 
+  {label: "Select Dataset:", value: "df0"}
+)
+```
+
+Reactive view
+```{ojs}
+//| echo: false
+{
+  // 1. Filter the data based on the selection above
+  const tnlFiltered = tnl.filter(d => d.tag === selectedTag);
+  
+  // 2. Transpose the filtered subset
+  //const tnlFiltered = transpose(filtered);
+
+  // 3. Return the plot
+  return Plot.plot({
+    height: 500,
+    width: 800,
+    marginLeft: 60,
+    style: { fontSize: "16px" },
+    color: { scheme: "Pastel1" },
+    y: {
+      type: "log",
+      grid: true,
+      label: "In-Degree"
+    },
+    marks: [
+      Plot.boxY(tnlFiltered, {
+        x: "type",
+        y: "in_degree",
+        fill: "type"
+      }),
+      Plot.ruleY([9], {
+        stroke: "red",
+        strokeWidth: 2
+      })
+    ]
+  })
+}
+```
+Faceted view
+```{ojs}
+//| echo: false
+Plot.plot({
+  height: 600, 
+  width: 600,
+  marginLeft: 50,
+  marginRight: 100,
+  marginTop: 50,
+  style: {
+    fontSize: "16px"       // Sets global font size for labels and axes
+  },
+  color: {
+    scheme: "Pastel1" // Options: "Pastel1", "Pastel2", "Set3", or "Muted"
+  },
+  y: {
+    type: "log",           // Logarithmic scale for Y
+    grid: true,
+    label: "Value (log scale)"
+  },
+  fy: {
+    label: null // This labels the facet axis (right side)
+  },
+  //fx: {
+  //  label: "tag" // This labels the facet axis (right side)
+  //},
+  x: {
+    label: null
+  },
+  marks: [
+    Plot.boxY(tnl, {
+      x: "type",           // Replace with your category column name
+      y: "in_degree",      // Replace with your numeric column name
+      fill: "type",        // Fills box by category
+      //fy: "type", 
+      fx: "tag",
+      fillOpacity: 0.6
+    }),
+    Plot.ruleY([9], {
+      stroke: "red", 
+      strokeWidth: 2,
+      facet: null 
+    }),
+  ]
+})
+```
